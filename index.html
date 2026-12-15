@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgriSmart AI — Field & Crop Intelligence</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+  <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 py-3">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold text-xl">
+          🌱
+        </div>
+        <div>
+          <h1 class="font-bold text-lg tracking-tight text-white" data-i18n="app_title">AgriSmart AI</h1>
+          <p class="text-xs text-slate-400" data-i18n="app_subtitle">Node ESP32-MH04 • Tomato Plot B</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <div id="mqtt-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span data-i18n="node_online">MQTT Online</span>
+        </div>
+
+        <div class="flex rounded-lg bg-slate-800 p-1 border border-slate-700" role="group" aria-label="Language">
+          <button id="btn-lang-en" onclick="setLanguage('en')" class="px-3 py-1 text-xs font-semibold rounded-md bg-emerald-600 text-white transition">EN</button>
+          <button id="btn-lang-hi" onclick="setLanguage('hi')" class="px-3 py-1 text-xs font-semibold rounded-md text-slate-300 hover:text-white transition">हिंदी</button>
+        </div>
+      </div>
+    </div>
+
+    <nav class="max-w-7xl mx-auto mt-3 flex gap-2 overflow-x-auto pb-1">
+      <button onclick="switchTab('dashboard')" id="tab-dashboard" class="nav-btn active-tab px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap" data-i18n="nav_dashboard">📊 Field & Irrigation</button>
+      <button onclick="switchTab('diagnose')" id="tab-diagnose" class="nav-btn px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap" data-i18n="nav_diagnose">🔬 Leaf Disease AI</button>
+      <button onclick="switchTab('prices')" id="tab-prices" class="nav-btn px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap" data-i18n="nav_prices">📈 Mandi Prices</button>
+      <button onclick="switchTab('alerts')" id="tab-alerts" class="nav-btn px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap" data-i18n="nav_alerts">🔔 Telegram Alerts</button>
+    </nav>
+  </header>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 space-y-6">
+    <!-- TAB 1: FIELD & IRRIGATION -->
+    <section id="view-dashboard" class="space-y-6">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="card">
+          <span class="text-xs uppercase tracking-wider text-slate-400" data-i18n="kpi_moisture">Soil Moisture</span>
+          <div class="mt-2 flex items-baseline gap-2">
+            <span id="val-moisture" class="text-3xl font-bold text-emerald-400">34.2%</span>
+            <span id="val-raw" class="text-xs text-slate-500">ADC: 2101</span>
+          </div>
+          <p class="mt-1 text-xs text-slate-400" data-i18n="kpi_thresholds">Target: 32% – 55%</p>
+        </div>
+
+        <div class="card">
+          <span class="text-xs uppercase tracking-wider text-slate-400" data-i18n="kpi_temp">Air Temp / Humidity</span>
+          <div class="mt-2 flex items-baseline gap-2">
+            <span id="val-temp" class="text-3xl font-bold text-amber-300">29.1°C</span>
+            <span id="val-hum" class="text-sm text-slate-300">/ 61%</span>
+          </div>
+          <p class="mt-1 text-xs text-slate-400">BME280 • 60s interval</p>
+        </div>
+
+        <div class="card">
+          <span class="text-xs uppercase tracking-wider text-slate-400" data-i18n="kpi_weather">Open-Meteo (24h Rain)</span>
+          <div class="mt-2 flex items-baseline gap-2">
+            <span id="val-rain" class="text-3xl font-bold text-sky-400">20%</span>
+            <button onclick="toggleRainForecast()" class="text-xs underline text-sky-300 hover:text-sky-200" data-i18n="btn_sim_rain">Simulate 75% Rain</button>
+          </div>
+          <p class="mt-1 text-xs text-slate-400" data-i18n="kpi_rain_rule">Skip threshold: ≥ 60%</p>
+        </div>
+
+        <div class="card">
+          <span class="text-xs uppercase tracking-wider text-slate-400" data-i18n="kpi_pump">Controller State (Rules)</span>
+          <div class="mt-2 flex items-center gap-2">
+            <span id="state-badge" class="px-2.5 py-1 rounded-md text-sm font-bold bg-slate-800 text-emerald-400 border border-emerald-500/30">IDLE</span>
+          </div>
+          <p class="mt-1 text-xs text-slate-400" data-i18n="kpi_non_ai">Deterministic Rules • Cap 120s</p>
+        </div>
+      </div>
+
+      <div class="grid lg:grid-cols-3 gap-6">
+        <div class="card lg:col-span-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="font-semibold text-white" data-i18n="chart_telemetry_title">Live Telemetry Stream (MQTT → DB)</h2>
+              <p class="text-xs text-slate-400" data-i18n="chart_telemetry_sub">Median of 5 capacitive samples per cycle</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="triggerDryDrop()" class="btn-secondary text-xs" data-i18n="btn_dry">Simulate Dry Soil (26%)</button>
+              <button onclick="triggerSpikeFault()" class="btn-danger text-xs" data-i18n="btn_spike">Drill: &gt;40pt Spike</button>
+              <button onclick="triggerSensorFault()" class="btn-danger text-xs" data-i18n="btn_unplug">Drill: Unplug Sensor</button>
+            </div>
+          </div>
+          <div class="h-64">
+            <canvas id="telemetryChart"></canvas>
+          </div>
+        </div>
+
+        <div class="card flex flex-col justify-between space-y-4">
+          <div>
+            <div class="flex items-center justify-between">
+              <h2 class="font-semibold text-white" data-i18n="ctrl_title">Irrigation Safety Controls</h2>
+              <span class="text-[11px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30" data-i18n="tag_rules">Rules + Forecast (Not AI)</span>
+            </div>
+            <p class="text-xs text-slate-400 mt-1" data-i18n="ctrl_desc">Hardware & server enforce 120s max runtime and automatic fault lock.</p>
+
+            <div class="mt-4 space-y-2.5">
+              <button id="btn-pump-on" onclick="manualPump(true)" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm text-white transition" data-i18n="btn_pump_start">
+                💧 Start Pump (Capped 120s)
+              </button>
+              <button id="btn-pump-off" onclick="manualPump(false)" class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 font-semibold text-sm text-slate-200 border border-slate-700 transition" data-i18n="btn_pump_stop">
+                🛑 Stop Pump Immediately
+              </button>
+              <button id="btn-reset-fault" onclick="resetFault()" class="hidden w-full py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 font-semibold text-sm text-white transition" data-i18n="btn_reset_fault">
+                🔧 Clear Fault & Re-Arm Node
+              </button>
+            </div>
+          </div>
+
+          <div class="p-3 rounded-xl bg-slate-900 border border-slate-800 text-xs space-y-1">
+            <div class="flex justify-between">
+              <span class="text-slate-400" data-i18n="water_saved_lbl">7-Day Water Saved vs Timer:</span>
+              <span class="font-bold text-emerald-400">38% (410 L)</span>
+            </div>
+            <p class="text-slate-500" data-i18n="water_saved_note">Measured flow vs fixed_schedule baseline</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid lg:grid-cols-3 gap-6">
+        <div class="card lg:col-span-2">
+          <h3 class="font-semibold text-white mb-3" data-i18n="log_title">Irrigation Decision Log (Plain-Language Audit)</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="pb-2" data-i18n="col_time">Time</th>
+                  <th class="pb-2" data-i18n="col_decision">Decision</th>
+                  <th class="pb-2" data-i18n="col_reason">Reason</th>
+                </tr>
+              </thead>
+              <tbody id="decision-log-body" class="divide-y divide-slate-800/70"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="font-semibold text-white mb-1" data-i18n="water_chart_title">Measured vs Fixed Timer (L)</h3>
+          <p class="text-xs text-slate-400 mb-3" data-i18n="water_chart_sub">Reported from controller logs only</p>
+          <div class="h-52">
+            <canvas id="waterChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: LEAF DISEASE AI -->
+    <section id="view-diagnose" class="hidden space-y-6">
+      <div class="grid lg:grid-cols-2 gap-6">
+        <div class="card space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="font-semibold text-white text-lg" data-i18n="diag_title">Leaf Disease Classifier (MobileNetV3 + Temp Scaling)</h2>
+            <span class="text-xs px-2 py-1 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">ML • Top-3 + Abstain</span>
+          </div>
+          <p class="text-xs text-slate-400" data-i18n="diag_sub">Supports Tomato, Potato, and Pepper. Automatically abstains on blurry, dark, or out-of-domain photos.</p>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <button onclick="runSampleDiagnosis('tomato_blight')" class="preset-btn">🍅 Early Blight</button>
+            <button onclick="runSampleDiagnosis('potato_late')" class="preset-btn">🥔 Late Blight</button>
+            <button onclick="runSampleDiagnosis('pepper_healthy')" class="preset-btn">🫑 Healthy Leaf</button>
+            <button onclick="runSampleDiagnosis('blurry_fail')" class="preset-btn border-amber-500/40 text-amber-300">⚠️ Blurry Test</button>
+          </div>
+
+          <label class="block border-2 border-dashed border-slate-700 hover:border-emerald-500/60 rounded-2xl p-6 text-center cursor-pointer transition bg-slate-900/50">
+            <input type="file" id="leaf-upload" accept="image/png, image/jpeg" class="hidden" onchange="handleImageUpload(event)" />
+            <div class="text-3xl mb-2">📷</div>
+            <p class="text-sm font-medium text-slate-200" data-i18n="upload_prompt">Upload Leaf Photo (JPEG/PNG, max 5MB)</p>
+            <p class="text-xs text-slate-500 mt-1" data-i18n="upload_hint">EXIF stripped on ingest • Quality gate checked first</p>
+          </label>
+
+          <div id="preview-box" class="relative rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 h-64 flex items-center justify-center">
+            <canvas id="leafCanvas" width="480" height="256" class="w-full h-full object-cover"></canvas>
+            <button id="btn-toggle-cam" onclick="toggleGradCam()" class="hidden absolute bottom-3 right-3 px-3 py-1.5 rounded-lg bg-slate-950/85 border border-slate-700 text-xs font-medium text-emerald-300 hover:bg-slate-900">
+              🔥 Toggle Grad-CAM Heatmap
+            </button>
+          </div>
+        </div>
+
+        <div class="card flex flex-col justify-between space-y-4">
+          <div id="diag-result-container" class="space-y-4"></div>
+
+          <div class="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs text-slate-400" data-i18n="feedback_q">Log outcome to field validation table:</span>
+            <div class="flex gap-2">
+              <button onclick="submitFeedback(true)" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 text-xs font-medium hover:bg-emerald-600/30" data-i18n="btn_confirm">👍 Confirm Label</button>
+              <button onclick="submitFeedback(false)" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 border border-slate-700 text-xs font-medium hover:bg-slate-700" data-i18n="btn_correct">✏️ Flag for Agronomist</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: MANDI PRICES -->
+    <section id="view-prices" class="hidden space-y-6">
+      <div class="card">
+        <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 class="font-semibold text-white text-lg" data-i18n="price_title">Agmarknet Mandi Trend & 14-Day Forecast</h2>
+              <span class="text-xs px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30" data-i18n="price_disclaimer">Estimate, not financial advice</span>
+            </div>
+            <p class="text-xs text-slate-400 mt-1" data-i18n="price_sub">Pune (Moshi) Mandi • LightGBM vs Seasonal-Naive Baseline</p>
+          </div>
+          <select id="crop-select" onchange="updatePriceChart()" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+            <option value="tomato">Tomato (₹ / Quintal)</option>
+            <option value="potato">Potato (₹ / Quintal)</option>
+            <option value="pepper">Green Pepper (₹ / Quintal)</option>
+          </select>
+        </div>
+
+        <div class="h-72">
+          <canvas id="priceChart"></canvas>
+        </div>
+
+        <div class="grid sm:grid-cols-3 gap-4 mt-4 pt-4 border-t border-slate-800 text-xs">
+          <div class="p-3 rounded-xl bg-slate-900 border border-slate-800">
+            <span class="text-slate-400" data-i18n="price_last">Last Known Modal Price</span>
+            <p id="price-modal-val" class="text-xl font-bold text-white mt-1">₹ 1,840 / qtl</p>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-900 border border-slate-800">
+            <span class="text-slate-400" data-i18n="price_7d">7-Day Forecast Band</span>
+            <p id="price-band-val" class="text-xl font-bold text-emerald-400 mt-1">₹ 1,890 – ₹ 2,060</p>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-900 border border-slate-800">
+            <span class="text-slate-400" data-i18n="price_eval">Backtest MAE vs Naive</span>
+            <p class="text-xl font-bold text-sky-400 mt-1">₹ 94 vs ₹ 138</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: TELEGRAM ALERTS -->
+    <section id="view-alerts" class="hidden space-y-6">
+      <div class="card">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="font-semibold text-white text-lg" data-i18n="alerts_title">Telegram Bot Alert Dispatch Log</h2>
+            <p class="text-xs text-slate-400" data-i18n="alerts_sub">Rate-limited alerts for disease results, pump runs, rain holds, and sensor faults</p>
+          </div>
+          <button onclick="sendTestAlert()" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition" data-i18n="btn_test_tg">
+            ✈️ Send Test Alert
+          </button>
+        </div>
+        <div id="alerts-feed" class="space-y-3"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
